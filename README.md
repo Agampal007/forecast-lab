@@ -146,7 +146,7 @@ Unlike holidays, the weather is not known in advance, so the script measures thr
   earlier years, computed only from data before the fold's origin. This one needs nothing but the
   history. A test changes every temperature after the origin and checks that these rows do not move.
 
-Same 26 folds as above.
+Same 26 folds as above; numbers from CI.
 
 ```bash
 python scripts/weather_effect.py --csv datasets/aemo-nsw-daily.csv --initial 731 \
@@ -160,11 +160,11 @@ python scripts/weather_effect.py --csv datasets/aemo-nsw-daily.csv --initial 731
 | ridge-lags | + temperature, actual for 7 days then normal | 10.52 | 7.72 | 11.45 | 15.47 |
 | ridge-lags | **+ temperature, seasonal normal** | **10.75** | **9.04** | **11.32** | 19.30 |
 | ridge-lags | + seasonal normal in training as well (diagnostic) | 11.41 | 9.18 | 12.15 | 18.89 |
-| gbm-lags | holidays only | 11.98 | 9.42 | 12.84 | 14.89 |
-| gbm-lags | + temperature, actual (upper bound) | 10.45 | 7.88 | 11.31 | 9.74 |
-| gbm-lags | + temperature, actual for 7 days then normal | 10.81 | 7.88 | 11.79 | 15.99 |
-| gbm-lags | + temperature, seasonal normal | 11.53 | 10.01 | 12.04 | 20.32 |
-| gbm-lags | + seasonal normal in training as well (diagnostic) | 11.62 | 9.17 | 12.43 | 14.54 |
+| gbm-lags | holidays only | 12.04 | 9.38 | 12.92 | 15.14 |
+| gbm-lags | + temperature, actual (upper bound) | 10.45 | 7.85 | 11.32 | 9.76 |
+| gbm-lags | + temperature, actual for 7 days then normal | 10.79 | 7.85 | 11.77 | 15.96 |
+| gbm-lags | + temperature, seasonal normal | 11.53 | 9.97 | 12.05 | 20.41 |
+| gbm-lags | + seasonal normal in training as well (diagnostic) | 11.61 | 9.25 | 12.40 | 14.48 |
 
 The extreme days are the tenth of forecast days whose mean temperature was furthest from 18 °C (at
 least 6.3 °C away).
@@ -183,7 +183,7 @@ least 6.3 °C away).
   (19.30 against 18.63). Knowing the first week's weather helps exactly that week: days 1-7 fall from
   9.32 to 7.72 GWh, and later days are no better than with normals. A real week-ahead forecast has
   errors, so the gain it would bring lies between those two rows.
-- **Gradient boosting gains less.** -1.53 ± 0.79 with actual temperatures and -0.46 ± 0.58 (within
+- **Gradient boosting gains less.** -1.58 ± 0.79 with actual temperatures and -0.51 ± 0.57 (within
   noise) with normals, the same small-data limit as with the holiday flags.
 
 ## How it works
