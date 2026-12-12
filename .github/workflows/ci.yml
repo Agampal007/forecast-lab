@@ -97,6 +97,13 @@ jobs:
             echo "### Effect of holiday features"; echo
             python scripts/holiday_effect.py --csv datasets/aemo-nsw-daily.csv --initial 731 --region NSW
           } | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Effect of temperature on NSW demand
+        run: |
+          {
+            echo; echo "### Effect of temperature features"; echo
+            python scripts/weather_effect.py --csv datasets/aemo-nsw-daily.csv --initial 731 \
+              --weather datasets/sydney-temperature-daily.csv
+          } | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         with:
           name: backtest-results
