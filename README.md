@@ -87,7 +87,7 @@ What changes on real data:
   synthetic data: 2.2 ± 0.8 GWh, 19 of 26 folds.
 - **The weekly cycle matters less than the weather.** Seasonal-naive is barely better than naive
   (16.2 against 16.7), whereas on the synthetic series it halved the error. Real demand swings with
-  heat and cold over days, which no model here sees.
+  heat and cold over days, which no model in this table sees (see [Adding temperature](#adding-temperature)).
 - **The intervals stay calibrated.** 80% intervals covered 77-80% of held-out days for every
   model, with no retuning.
 - **Holidays are the visible failure.** The plot ends with the 2025 Christmas period. Demand falls
@@ -130,6 +130,62 @@ python scripts/holiday_effect.py --csv datasets/aemo-nsw-daily.csv --initial 731
   days. Over Christmas 2025 the forecast now dips to about 152 GWh, against 125-141 actual and 175
   without the flags. The 80% interval stays calibrated (0.805 for ridge).
 
+### Adding temperature
+
+Demand follows the weather, and none of the models above sees it. `scripts/weather_effect.py` adds
+heating and cooling degree days to the lag models with holiday features: how far the day's mean
+temperature in Sydney is below or above 18 °C, a fixed convention rather than a tuned threshold.
+Temperatures come from the ERA5-Land reanalysis via Open-Meteo (see [`datasets/`](datasets/README.md)).
+
+Unlike holidays, the weather is not known in advance, so the script measures three cases:
+
+- **Actual temperatures** for every forecast day: an upper bound, as if the forecast were perfect.
+- **Actual for the first 7 days, then the seasonal normal**: an optimistic stand-in for a week-ahead
+  weather forecast.
+- **The seasonal normal throughout**: the average degree days within a week of the same date in
+  earlier years, computed only from data before the fold's origin. This one needs nothing but the
+  history. A test changes every temperature after the origin and checks that these rows do not move.
+
+Same 26 folds as above.
+
+```bash
+python scripts/weather_effect.py --csv datasets/aemo-nsw-daily.csv --initial 731 \
+    --weather datasets/sydney-temperature-daily.csv
+```
+
+| Model | Features | MAE, all days | Days 1-7 | Days 8-28 | 73 most extreme-temperature days |
+| --- | --- | --- | --- | --- | --- |
+| ridge-lags | holidays only | 11.91 | 9.32 | 12.78 | 18.63 |
+| ridge-lags | + temperature, actual (upper bound) | 9.65 | 7.72 | 10.29 | 9.18 |
+| ridge-lags | + temperature, actual for 7 days then normal | 10.52 | 7.72 | 11.45 | 15.47 |
+| ridge-lags | **+ temperature, seasonal normal** | **10.75** | **9.04** | **11.32** | 19.30 |
+| ridge-lags | + seasonal normal in training as well (diagnostic) | 11.41 | 9.18 | 12.15 | 18.89 |
+| gbm-lags | holidays only | 11.98 | 9.42 | 12.84 | 14.89 |
+| gbm-lags | + temperature, actual (upper bound) | 10.45 | 7.88 | 11.31 | 9.74 |
+| gbm-lags | + temperature, actual for 7 days then normal | 10.81 | 7.88 | 11.79 | 15.99 |
+| gbm-lags | + temperature, seasonal normal | 11.53 | 10.01 | 12.04 | 20.32 |
+| gbm-lags | + seasonal normal in training as well (diagnostic) | 11.62 | 9.17 | 12.43 | 14.54 |
+
+The extreme days are the tenth of forecast days whose mean temperature was furthest from 18 °C (at
+least 6.3 °C away).
+
+- **Weather is the largest error left.** Knowing every forecast day's temperature would cut ridge's
+  MAE by 19% (11.91 to 9.65 GWh, a paired difference of -2.26 ± 0.69, better in 21 of 26 folds) and
+  halve its error on the most extreme days.
+- **Forecasting with normal weather still helps.** Ridge with seasonal-normal temperatures, which
+  could be run on the day, reaches 10.75 GWh (-1.16 ± 0.54, better in 17 of 26 folds). That is the
+  best result on this series that uses no future information, 33% below seasonal-naive's 16.16.
+- **The gain comes from real temperatures in the training history.** With normals in the training
+  rows as well, the change is only -0.50 ± 0.41. A model that knows a hot week drove demand up expects
+  demand to fall back when the weather returns to normal, instead of treating the spike as the new
+  level.
+- **Normals cannot see a heatwave coming.** On the most extreme days ridge's error does not improve
+  (19.30 against 18.63). Knowing the first week's weather helps exactly that week: days 1-7 fall from
+  9.32 to 7.72 GWh, and later days are no better than with normals. A real week-ahead forecast has
+  errors, so the gain it would bring lies between those two rows.
+- **Gradient boosting gains less.** -1.53 ± 0.79 with actual temperatures and -0.46 ± 0.58 (within
+  noise) with normals, the same small-data limit as with the holiday flags.
+
 ## How it works
 
 - **Models** (`models.py`): naive, seasonal-naive, drift, moving average, damped additive Holt-Winters (parameters fitted by L-BFGS on one-step squared error), and two recursive regressors, `ridge-lags` and `gbm-lags`. The regressors use 10 lags and Fourier terms for the weekly cycle (and the yearly cycle once there are two years of data). Lags and targets are measured relative to the mean of the previous season, which removes the level so that gradient boosting copes with a trending series.
@@ -145,7 +201,8 @@ curl -s localhost:8000/forecast -H 'content-type: application/json' \
 
 ## Limitations
 
-- **One synthetic series and one real one.** The NSW results show that rankings and margins do change on real data. Neither uses weather, the main driver of electricity demand; the NSW backtests can add holiday flags, which help but leave holidays as the hardest days.
+- **One synthetic series and one real one.** The NSW results show that rankings and margins do change on real data. The NSW backtests can add holiday flags, which help but leave holidays as the hardest days.
+- **Temperature is an experiment, not a feature of the CLI or API.** It comes from one Sydney grid cell, enters only as degree days with a fixed 18 °C base, and is evaluated by `scripts/weather_effect.py`. A real forecast would use issued weather forecasts, which this repository does not have.
 - **Regular spacing only.** Seasonal position is the index modulo `season_length`. Missing days or irregular timestamps must be filled in first, and no calendar (holidays, month lengths) is used.
 - **Intervals assume the future errors resemble recent errors.** They are symmetric and widen with the horizon only through the empirical errors; they can be too narrow after a regime change. Coverage here is an average over 13 folds, not a guarantee for any single forecast.
 - **Recursive forecasts compound errors** at long horizons; there is no direct multi-horizon model.
@@ -159,6 +216,7 @@ src/forecastlab/
   data.py       synthetic demand generator, CSV loader
   aemo.py       AEMO 5- and 30-minute files -> daily GWh
   calendar.py   public-holiday and year-end flags (optional holidays package)
+  weather.py    degree days and seasonal normals, by what a forecast at each origin may see
   models.py     seven forecasters, registry
   metrics.py    MAE, RMSE, sMAPE, MASE, interval coverage
   intervals.py  rolling-origin calibration of prediction intervals
@@ -166,8 +224,8 @@ src/forecastlab/
   api.py        FastAPI service
   cli.py        forecastlab backtest | forecast | serve | models
   plots.py      forecast plot (optional matplotlib)
-datasets/       NSW daily demand from AEMO (with attribution)
-scripts/        AEMO download, paired model comparison, holiday-feature effect
+datasets/       NSW daily demand from AEMO, Sydney temperatures (with attribution)
+scripts/        AEMO and weather downloads, paired model comparison, holiday and temperature effects
 tests/          51 tests: models, leakage, metrics, interval coverage, AEMO parsing, holidays, API, CLI
 ```
 
